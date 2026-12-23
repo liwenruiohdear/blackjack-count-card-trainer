@@ -1,6 +1,6 @@
 import { computeBankrollAnalysis, DEFAULT_BET_RAMP_2D, DEFAULT_BET_RAMP_6D } from '../engine/betting.ts';
 import { getRulePreset } from '../engine/rules.ts';
-import type { BetRampConfig, PrimaryGameMode, TableConfig } from '../engine/types.ts';
+import type { BetRampConfig, DealSpeed, PrimaryGameMode, TableConfig } from '../engine/types.ts';
 
 interface SettingsModalProps {
   config: TableConfig;
@@ -127,6 +127,69 @@ export function SettingsModal({
                 onChange={(e) => onUpdateConfig({ penetration6D: Number(e.target.value) })}
               />
             </div>
+          </div>
+
+          <div className="two-col" style={{ gap: 14, marginTop: 14 }}>
+            <div className="field-group">
+              <label className="field-label" htmlFor="set-total-seats">
+                Number of Table Seats (1–7)
+              </label>
+              <select
+                id="set-total-seats"
+                className="field-input"
+                value={config.totalSeats}
+                onChange={(e) => onUpdateConfig({ totalSeats: Number(e.target.value) })}
+              >
+                {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                  <option key={n} value={n}>
+                    {n} {n === 1 ? 'Seat (Heads-Up)' : 'Seats'}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field-group">
+              <label className="field-label" htmlFor="set-player-seat">
+                Your Seat Position
+              </label>
+              <select
+                id="set-player-seat"
+                className="field-input"
+                value={config.playerSeatIndex}
+                onChange={(e) => onUpdateConfig({ playerSeatIndex: Number(e.target.value) })}
+              >
+                {Array.from({ length: config.totalSeats }, (_, idx) => (
+                  <option key={idx} value={idx}>
+                    Seat {idx + 1}
+                    {config.totalSeats > 1 && idx === 0
+                      ? ' (1st Base)'
+                      : config.totalSeats > 1 && idx === config.totalSeats - 1
+                        ? ' (3rd Base)'
+                        : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="settings-row" style={{ marginTop: 8 }}>
+            <div className="settings-row-text">
+              <span className="settings-row-title">Dealing Speed</span>
+              <span className="settings-row-desc">
+                Live Casino deals cards one-by-one clockwise (~340ms/card) like a real dealer.
+              </span>
+            </div>
+            <select
+              id="set-deal-speed"
+              className="field-input"
+              style={{ width: 170 }}
+              value={config.dealSpeed}
+              onChange={(e) => onUpdateConfig({ dealSpeed: e.target.value as DealSpeed })}
+            >
+              <option value="slow">Slow (Practice)</option>
+              <option value="normal">Live Casino</option>
+              <option value="fast">Fast Dealer</option>
+              <option value="instant">Instant</option>
+            </select>
           </div>
 
           <div className="settings-row">

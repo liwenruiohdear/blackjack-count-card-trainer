@@ -25,6 +25,7 @@ import type {
   BetRampConfig,
   Card,
   CountSnapshot,
+  DealStep,
   FeedbackBanner,
   HandOutcome,
   InsuranceActionLog,
@@ -46,7 +47,8 @@ export const DEFAULT_TABLE_CONFIG: TableConfig = {
   authenticPitchMode: false,
   penetration2D: 0.62,
   penetration6D: 0.75,
-  tablematesCount: 1,
+  totalSeats: 5,
+  playerSeatIndex: 2,
   dealSpeed: 'normal',
   coachingMode: 'practice',
   checkpointInterval: 3,
@@ -62,6 +64,15 @@ let seqCounter = 0;
 function nextId(prefix: string): string {
   seqCounter += 1;
   return `${prefix}-${Date.now()}-${seqCounter}`;
+}
+
+export function clampSeatSettings(
+  totalSeats: number,
+  playerSeatIndex: number
+): { totalSeats: number; playerSeatIndex: number } {
+  const safeTotal = Math.max(1, Math.min(7, Math.round(totalSeats)));
+  const safePlayer = Math.max(0, Math.min(safeTotal - 1, Math.round(playerSeatIndex)));
+  return { totalSeats: safeTotal, playerSeatIndex: safePlayer };
 }
 
 export function getActiveBetRamp(config: TableConfig): BetRampConfig {
@@ -94,12 +105,15 @@ function createEmptyShoeAudit(shoeNumber: number, rulePreset: RulePreset): ShoeA
   };
 }
 
-function buildTablemates(count: number): TablemateSeat[] {
-  const clamped = Math.max(0, Math.min(4, count));
+function buildTablemates(totalSeats: number, playerSeatIndex: number): TablemateSeat[] {
+  const { totalSeats: safeTotal, playerSeatIndex: safePlayer } = clampSeatSettings(
+    totalSeats,
+    playerSeatIndex
+  );
   const seats: TablemateSeat[] = [];
-  const beforeCount = Math.ceil(clamped / 2);
-  for (let i = 0; i < clamped; i += 1) {
-    const position: 'before' | 'after' = i < beforeCount ? 'before' : 'after';
+  for (let i = 0; i < safeTotal; i += 1) {
+    if (i === safePlayer) continue;
+    const position: 'before' | 'after' = i < safePlayer ? 'before' : 'after';
     seats.push({
       seatIndex: i,
       position,
@@ -147,13 +161,20 @@ export function createTableState(
       burnCount: 1,
       rng: options.rng,
     });
+  const { totalSeats, playerSeatIndex } = clampSeatSettings(
+    config.totalSeats,
+    config.playerSeatIndex
+  );
 
   return {
     phase: 'BETTING',
     shoe,
     rulePreset,
     authenticPitchMode: rulePreset.supportsPitchMode && config.authenticPitchMode,
-    tablemates: buildTablemates(config.tablematesCount),
+    totalSeats,
+    playerSeatIndex,
+    dealQueue: [],
+    tablemates: buildTablemates(totalSeats, playerSeatIndex),
     playerHands: [],
     activeHandIndex: 0,
     dealerHand: [],
@@ -186,6 +207,21 @@ export function createTableState(
     previousPlacedBet: config.baseUnit,
     flatBetStreak: 0,
     peekCountThisShoe: 0,
+  };
+}
+
+export function updateSeatLayout(
+  state: TableState,
+  totalSeats: number,
+  playerSeatIndex: number
+): TableState {
+  if (state.phase !== 'BETTING') return state;
+  const clamped = clampSeatSettings(totalSeats, playerSeatIndex);
+  return {
+    ...state,
+    totalSeats: clamped.totalSeats,
+    playerSeatIndex: clamped.playerSeatIndex,
+    tablemates: buildTablemates(clamped.totalSeats, clamped.playerSeatIndex),
   };
 }
 
@@ -248,10 +284,9 @@ function advanceAfterBeforeTablemates(state: TableState): TableState {
   };
 }
 
-export function dealRound(
+export function startDealRound(
   state: TableState,
-  config: TableConfig,
-  rng: () => number = Math.random
+  config: TableConfig
 ): TableState {
   if (state.phase !== 'BETTING' || state.currentBet <= 0) return state;
 
@@ -285,45 +320,19 @@ export function dealRound(
     backOffModalOpen = heatRes.triggeredBackOff;
   }
 
-  let shoe = state.shoe;
   const authenticPitch = state.rulePreset.supportsPitchMode && config.authenticPitchMode;
-  const freshSeats = buildTablemates(config.tablematesCount);
-  const beforeSeats = freshSeats.filter((s) => s.position === 'before');
-  const afterSeats = freshSeats.filter((s) => s.position === 'after');
+  const { totalSeats, playerSeatIndex } = clampSeatSettings(
+    config.totalSeats,
+    config.playerSeatIndex
+  );
+  const freshSeats = buildTablemates(totalSeats, playerSeatIndex);
 
-  const seatCardMap = new Map<number, Card[]>();
-  for (const s of freshSeats) seatCardMap.set(s.seatIndex, []);
-  const playerCards: Card[] = [];
-  const dealerCards: Card[] = [];
-
-  // Two dealing passes in authentic casino order: before seats -> player -> after seats -> dealer
-  for (let pass = 0; pass < 2; pass += 1) {
-    for (const s of beforeSeats) {
-      const res = drawCard(shoe, !authenticPitch, rng);
-      shoe = res.shoe;
-      seatCardMap.get(s.seatIndex)!.push(res.card);
-    }
-    const pRes = drawCard(shoe, true, rng);
-    shoe = pRes.shoe;
-    playerCards.push(pRes.card);
-
-    for (const s of afterSeats) {
-      const res = drawCard(shoe, !authenticPitch, rng);
-      shoe = res.shoe;
-      seatCardMap.get(s.seatIndex)!.push(res.card);
-    }
-    // Dealer upcard on pass 0 is face-up; Hole Card on pass 1 is face-down.
-    const dRes = drawCard(shoe, pass === 0, rng);
-    shoe = dRes.shoe;
-    dealerCards.push(dRes.card);
-  }
-
-  const populatedSeats: TablemateSeat[] = freshSeats.map((s) => ({
+  const emptyTablemates: TablemateSeat[] = freshSeats.map((s) => ({
     ...s,
     hands: [
       {
         id: nextId(`tm-${s.seatIndex}`),
-        cards: seatCardMap.get(s.seatIndex)!,
+        cards: [],
         bet: config.baseUnit,
         doubled: false,
         isSplitHand: false,
@@ -337,19 +346,36 @@ export function dealRound(
     activeHandIndex: 0,
   }));
 
-  const playerEval = evaluateHand(playerCards, { isSplitHand: false });
-  const playerHand: PlayerHandState = {
+  const emptyPlayerHand: PlayerHandState = {
     id: nextId('p'),
-    cards: playerCards,
+    cards: [],
     bet: placedBet,
     doubled: false,
     isSplitHand: false,
     isSplitAce: false,
-    finished: playerEval.isBlackjack,
+    finished: false,
     busted: false,
     outcome: null,
     payoutDelta: 0,
   };
+
+  // Authentic two-pass live-casino deal queue:
+  // Seat 1 (First Base) -> ... -> Seat N (Third Base) -> Dealer upcard (pass 0) / Hole Card (pass 1).
+  const dealQueue: DealStep[] = [];
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let seatIdx = 0; seatIdx < totalSeats; seatIdx += 1) {
+      if (seatIdx === playerSeatIndex) {
+        dealQueue.push({ target: 'player', faceUp: true });
+      } else {
+        dealQueue.push({
+          target: 'tablemate',
+          seatIndex: seatIdx,
+          faceUp: !authenticPitch,
+        });
+      }
+    }
+    dealQueue.push({ target: 'dealer', faceUp: pass === 0 });
+  }
 
   let betFeedback: FeedbackBanner | null = null;
   if (config.coachingMode === 'practice' && !betGrade.exactMatch) {
@@ -369,14 +395,17 @@ export function dealRound(
     peakHeat: Math.max(state.shoeAudit.peakHeat, nextHeat),
   };
 
-  const baseState: TableState = {
+  return {
     ...state,
-    shoe,
+    phase: 'DEALING',
+    totalSeats,
+    playerSeatIndex,
+    dealQueue,
     authenticPitchMode: authenticPitch,
-    tablemates: populatedSeats,
-    playerHands: [playerHand],
+    tablemates: emptyTablemates,
+    playerHands: [emptyPlayerHand],
     activeHandIndex: 0,
-    dealerHand: dealerCards,
+    dealerHand: [],
     dealerHoleRevealed: false,
     lastBet: placedBet,
     previousPlacedBet: placedBet,
@@ -384,7 +413,7 @@ export function dealRound(
     insuranceBet: 0,
     insuranceDecision: null,
     insurancePromptIsEvenMoney: false,
-    playerHadNaturalBJ: playerEval.isBlackjack,
+    playerHadNaturalBJ: false,
     bankroll: state.bankroll - placedBet,
     preDealCount,
     currentBetGrade: betGrade,
@@ -397,16 +426,77 @@ export function dealRound(
     lastHeatReasons,
     backOffModalOpen,
     shoeAudit: updatedAudit,
-    pendingShuffleAfterRound: shoe.cutCardReached,
+    pendingShuffleAfterRound: state.shoe.cutCardReached,
+  };
+}
+
+export function stepDeal(
+  state: TableState,
+  config: TableConfig,
+  rng: () => number = Math.random
+): TableState {
+  if (state.phase !== 'DEALING' || state.dealQueue.length === 0) return state;
+
+  const [step, ...restQueue] = state.dealQueue;
+  const drawn = drawCard(state.shoe, step.faceUp, rng);
+  const nextShoe = drawn.shoe;
+  const cutReached = state.pendingShuffleAfterRound || nextShoe.cutCardReached;
+
+  let nextTablemates = state.tablemates;
+  let nextPlayerHands = state.playerHands;
+  let nextDealerHand = state.dealerHand;
+
+  if (step.target === 'player') {
+    nextPlayerHands = state.playerHands.map((h, idx) =>
+      idx === 0 ? { ...h, cards: [...h.cards, drawn.card] } : h
+    );
+  } else if (step.target === 'dealer') {
+    nextDealerHand = [...state.dealerHand, drawn.card];
+  } else if (step.target === 'tablemate') {
+    nextTablemates = state.tablemates.map((seat) =>
+      seat.seatIndex !== step.seatIndex
+        ? seat
+        : {
+            ...seat,
+            hands: seat.hands.map((h, idx) =>
+              idx === 0 ? { ...h, cards: [...h.cards, drawn.card] } : h
+            ),
+          }
+    );
+  }
+
+  const intermediate: TableState = {
+    ...state,
+    shoe: nextShoe,
+    dealQueue: restQueue,
+    tablemates: nextTablemates,
+    playerHands: nextPlayerHands,
+    dealerHand: nextDealerHand,
+    pendingShuffleAfterRound: cutReached,
   };
 
-  const upcard = dealerUpcardKey(dealerCards[0].rank);
-  const dealerHasBJ = evaluateHand(dealerCards).isBlackjack;
+  if (restQueue.length > 0) {
+    return intermediate;
+  }
+
+  // Initial deal complete — evaluate naturals, Insurance, and dealer peek.
+  const playerEval = evaluateHand(nextPlayerHands[0].cards, { isSplitHand: false });
+  const finalizedPlayerHands = nextPlayerHands.map((h, idx) =>
+    idx === 0 ? { ...h, finished: playerEval.isBlackjack } : h
+  );
+  const afterDeal: TableState = {
+    ...intermediate,
+    playerHands: finalizedPlayerHands,
+    playerHadNaturalBJ: playerEval.isBlackjack,
+  };
+
+  const upcard = dealerUpcardKey(nextDealerHand[0].rank);
+  const dealerHasBJ = evaluateHand(nextDealerHand).isBlackjack;
 
   // Dealer showing Ace triggers Insurance / Even Money prompt before peek.
   if (upcard === 'A') {
     return {
-      ...baseState,
+      ...afterDeal,
       phase: 'INSURANCE',
       insurancePromptIsEvenMoney: playerEval.isBlackjack,
     };
@@ -414,11 +504,11 @@ export function dealRound(
 
   // Dealer showing 10-value card peeks immediately.
   if (upcard === '10' && dealerHasBJ) {
-    const revealedDealer = dealerCards.map((c) => ({ ...c, faceUp: true }));
-    const revealedSeats = revealAllTablemateCards(baseState.tablemates);
+    const revealedDealer = nextDealerHand.map((c) => ({ ...c, faceUp: true }));
+    const revealedSeats = revealAllTablemateCards(afterDeal.tablemates);
     return settleRound(
       {
-        ...baseState,
+        ...afterDeal,
         dealerHand: revealedDealer,
         dealerHoleRevealed: true,
         tablemates: revealedSeats,
@@ -428,16 +518,31 @@ export function dealRound(
     );
   }
 
-  const beforeIdx = firstTablemateIndex(baseState.tablemates, 'before');
+  const beforeIdx = firstTablemateIndex(afterDeal.tablemates, 'before');
   if (beforeIdx >= 0) {
     return {
-      ...baseState,
+      ...afterDeal,
       phase: 'TABLEMATES_BEFORE',
       activeTablemateCursor: beforeIdx,
     };
   }
 
-  return advanceAfterBeforeTablemates(baseState);
+  return advanceAfterBeforeTablemates(afterDeal);
+}
+
+/**
+ * Convenience synchronous deal (used for 'instant' speed and deterministic tests).
+ */
+export function dealRound(
+  state: TableState,
+  config: TableConfig,
+  rng: () => number = Math.random
+): TableState {
+  let current = startDealRound(state, config);
+  while (current.phase === 'DEALING' && current.dealQueue.length > 0) {
+    current = stepDeal(current, config, rng);
+  }
+  return current;
 }
 
 export function resolveInsurance(
@@ -1155,6 +1260,10 @@ export function finishRoundToNextBet(
 ): { state: TableState; shuffled: boolean } {
   const shouldShuffle = options.forceShuffle || state.pendingShuffleAfterRound || state.shoe.cutCardReached;
   const rulePreset = getRulePreset(config.gameMode, config.dasOn2D);
+  const { totalSeats, playerSeatIndex } = clampSeatSettings(
+    config.totalSeats,
+    config.playerSeatIndex
+  );
 
   if (shouldShuffle) {
     const nextShoeNum = state.shoe.shoeNumber + 1;
@@ -1171,7 +1280,10 @@ export function finishRoundToNextBet(
         shoe: freshShoe,
         rulePreset,
         authenticPitchMode: rulePreset.supportsPitchMode && config.authenticPitchMode,
-        tablemates: buildTablemates(config.tablematesCount),
+        totalSeats,
+        playerSeatIndex,
+        dealQueue: [],
+        tablemates: buildTablemates(totalSeats, playerSeatIndex),
         playerHands: [],
         activeHandIndex: 0,
         dealerHand: [],
@@ -1215,7 +1327,10 @@ export function finishRoundToNextBet(
       ...state,
       phase: 'BETTING',
       shoe: nextShoe,
-      tablemates: buildTablemates(config.tablematesCount),
+      totalSeats,
+      playerSeatIndex,
+      dealQueue: [],
+      tablemates: buildTablemates(totalSeats, playerSeatIndex),
       playerHands: [],
       activeHandIndex: 0,
       dealerHand: [],

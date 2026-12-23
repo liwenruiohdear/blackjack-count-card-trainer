@@ -415,30 +415,162 @@ export function CasinoTableView({
             <span>Insurance Pays 2:1</span>
           </div>
 
-          {/* Simulated Tablemates Arc */}
-          {state.tablemates.length > 0 && (
-            <div className="seats-arc">
-              {state.tablemates.map((seat, idx) => {
-                const isActive =
-                  (state.phase === 'TABLEMATES_BEFORE' ||
-                    state.phase === 'TABLEMATES_AFTER') &&
-                  state.activeTablemateCursor === idx;
+          {/* Unified Casino Seats Arc (Seat 1 / 1st Base → Seat N / 3rd Base) */}
+          <div className="seats-arc" aria-label="Blackjack Table Seats">
+            {Array.from({ length: state.totalSeats }, (_, seatIdx) => {
+              const isPlayerSeat = seatIdx === state.playerSeatIndex;
+              const baseTag =
+                state.totalSeats > 1
+                  ? seatIdx === 0
+                    ? '1st Base'
+                    : seatIdx === state.totalSeats - 1
+                      ? '3rd Base'
+                      : null
+                  : null;
+
+              if (isPlayerSeat) {
                 return (
                   <div
-                    key={seat.seatIndex}
-                    className={`tablemate-pod ${isActive ? 'active' : ''}`}
+                    key={seatIdx}
+                    id={`seat-${seatIdx + 1}`}
+                    className={`player-seat-slot ${
+                      state.phase === 'PLAYER_TURN' ? 'is-turn' : ''
+                    }`}
                   >
-                    <div className="zone-header" style={{ fontSize: 10 }}>
-                      <span>{seat.label}</span>
-                      {seat.hands.length > 0 &&
-                        seat.hands.every((h) => h.cards.every((c) => c.faceUp)) && (
-                          <span className="total-pill" style={{ fontSize: 10 }}>
-                            {seat.hands.map((h) => evaluateHand(h.cards).total).join(' / ')}
-                          </span>
-                        )}
+                    <div className="seat-meta-row">
+                      <span className="seat-title">Seat {seatIdx + 1}</span>
+                      <span className="seat-you-tag">You</span>
+                      {baseTag && <span className="seat-base-tag">{baseTag}</span>}
                     </div>
-                    <div style={{ display: 'flex', gap: 10 }}>
-                      {seat.hands.map((h) => (
+
+                    {state.phase === 'BETTING' ? (
+                      <div className="player-bet-spot">
+                        <div className={`bet-circle ${state.currentBet > 0 ? 'has-bet' : ''}`}>
+                          <span>${state.currentBet}</span>
+                        </div>
+                        <span className="bet-spot-caption">
+                          Unit ${config.baseUnit}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="player-hands-wrap">
+                        {state.playerHands.map((hand, idx) => {
+                          const isActive =
+                            state.phase === 'PLAYER_TURN' && state.activeHandIndex === idx;
+                          const ev = evaluateHand(hand.cards, { isSplitHand: hand.isSplitHand });
+                          return (
+                            <div
+                              key={hand.id}
+                              className={`player-hand-box ${isActive ? 'active' : ''}`}
+                            >
+                              <div className="zone-header">
+                                <span>
+                                  {state.playerHands.length > 1 ? `Hand ${idx + 1}` : 'Your Hand'}
+                                </span>
+                                {hand.cards.length > 0 && (
+                                  <span
+                                    className={`total-pill ${
+                                      ev.isBust ? 'bust' : ev.isBlackjack ? 'bj' : ''
+                                    }`}
+                                  >
+                                    {formatHandSummary(hand.cards, {
+                                      isSplitHand: hand.isSplitHand,
+                                    })}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="card-row">
+                                {hand.cards.map((card, ci) => (
+                                  <PlayingCard
+                                    key={card.id}
+                                    card={card}
+                                    compact={state.totalSeats >= 6}
+                                    doubled={hand.doubled && ci === 2}
+                                    fourColor={config.fourColorDeck}
+                                  />
+                                ))}
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span
+                                  className="mono"
+                                  style={{
+                                    fontSize: 12,
+                                    color: 'var(--accent-brass-bright)',
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  ${hand.bet}
+                                </span>
+                                {hand.outcome && (
+                                  <span className={`outcome-chip ${hand.outcome}`}>
+                                    {hand.outcome}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              const tmIdx = state.tablemates.findIndex((t) => t.seatIndex === seatIdx);
+              const seat = tmIdx >= 0 ? state.tablemates[tmIdx] : null;
+              const isActiveTm =
+                tmIdx >= 0 &&
+                (state.phase === 'TABLEMATES_BEFORE' ||
+                  state.phase === 'TABLEMATES_AFTER') &&
+                state.activeTablemateCursor === tmIdx;
+              const canSitHere = state.phase === 'BETTING';
+
+              return (
+                <div
+                  key={seatIdx}
+                  id={`seat-${seatIdx + 1}`}
+                  role={canSitHere ? 'button' : undefined}
+                  tabIndex={canSitHere ? 0 : undefined}
+                  title={canSitHere ? `Click to sit in Seat ${seatIdx + 1}` : undefined}
+                  onClick={
+                    canSitHere
+                      ? () => onUpdateConfig({ playerSeatIndex: seatIdx })
+                      : undefined
+                  }
+                  onKeyDown={
+                    canSitHere
+                      ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onUpdateConfig({ playerSeatIndex: seatIdx });
+                          }
+                        }
+                      : undefined
+                  }
+                  className={`tablemate-pod ${isActiveTm ? 'active' : ''} ${
+                    canSitHere ? 'clickable' : ''
+                  }`}
+                >
+                  <div className="seat-meta-row">
+                    <span className="seat-title">Seat {seatIdx + 1}</span>
+                    {baseTag && <span className="seat-base-tag">{baseTag}</span>}
+                    {seat &&
+                      seat.hands.length > 0 &&
+                      seat.hands.some((h) => h.cards.length > 0) &&
+                      seat.hands.every((h) => h.cards.every((c) => c.faceUp)) && (
+                        <span className="total-pill" style={{ fontSize: 10 }}>
+                          {seat.hands.map((h) => evaluateHand(h.cards).total).join(' / ')}
+                        </span>
+                      )}
+                  </div>
+
+                  {state.phase === 'BETTING' ? (
+                    <div className="empty-seat-circle">
+                      <span className="sit-cta">Sit Here</span>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      {(seat?.hands ?? []).map((h) => (
                         <div key={h.id} className="card-row compact" style={{ minHeight: 78 }}>
                           {h.cards.map((c, ci) => (
                             <PlayingCard
@@ -452,78 +584,19 @@ export function CasinoTableView({
                         </div>
                       ))}
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Player Zone */}
-          <div className="player-zone">
-            {state.phase === 'BETTING' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                <div className={`bet-circle ${state.currentBet > 0 ? 'has-bet' : ''}`}>
-                  <span>${state.currentBet}</span>
+                  )}
                 </div>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                  Place Wager · Unit ${config.baseUnit}
-                </span>
-              </div>
-            ) : (
-              <div className="player-hands-wrap">
-                {state.playerHands.map((hand, idx) => {
-                  const isActive =
-                    state.phase === 'PLAYER_TURN' && state.activeHandIndex === idx;
-                  const ev = evaluateHand(hand.cards, { isSplitHand: hand.isSplitHand });
-                  return (
-                    <div
-                      key={hand.id}
-                      className={`player-hand-box ${isActive ? 'active' : ''}`}
-                    >
-                      <div className="zone-header">
-                        <span>
-                          {state.playerHands.length > 1 ? `Hand ${idx + 1}` : 'Your Hand'}
-                        </span>
-                        <span
-                          className={`total-pill ${
-                            ev.isBust ? 'bust' : ev.isBlackjack ? 'bj' : ''
-                          }`}
-                        >
-                          {formatHandSummary(hand.cards, { isSplitHand: hand.isSplitHand })}
-                        </span>
-                      </div>
-                      <div className="card-row">
-                        {hand.cards.map((card, ci) => (
-                          <PlayingCard
-                            key={card.id}
-                            card={card}
-                            doubled={hand.doubled && ci === 2}
-                            fourColor={config.fourColorDeck}
-                          />
-                        ))}
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="mono" style={{ fontSize: 12, color: 'var(--accent-brass-bright)', fontWeight: 700 }}>
-                          ${hand.bet}
-                        </span>
-                        {hand.outcome && (
-                          <span className={`outcome-chip ${hand.outcome}`}>
-                            {hand.outcome}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+              );
+            })}
+          </div>
 
-            {learnHint && (
+          {learnHint && (
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
               <div className="hint-badge" id="learn-strategy-hint">
                 Basic Strategy Hint: {learnHint.explanation}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -617,14 +690,23 @@ export function CasinoTableView({
           </>
         )}
 
-        {(state.phase === 'TABLEMATES_BEFORE' ||
+        {(state.phase === 'DEALING' ||
+          state.phase === 'TABLEMATES_BEFORE' ||
           state.phase === 'TABLEMATES_AFTER' ||
           state.phase === 'DEALER_TURN') && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-secondary)', fontSize: 13 }}>
             <span className="badge badge-brass">
-              {state.phase === 'DEALER_TURN' ? 'Dealer Playing' : 'Tablemates Acting'}
+              {state.phase === 'DEALING'
+                ? 'Dealing Cards'
+                : state.phase === 'DEALER_TURN'
+                  ? 'Dealer Playing'
+                  : 'Tablemates Acting'}
             </span>
-            <span>Watch the exposed cards to keep your Running Count accurate…</span>
+            <span>
+              {state.phase === 'DEALING'
+                ? 'Follow each card clockwise around the table to track the Running Count…'
+                : 'Watch the exposed cards to keep your Running Count accurate…'}
+            </span>
           </div>
         )}
 
@@ -728,7 +810,7 @@ export function CasinoTableView({
       {/* Compact Quick Table Settings Footer */}
       <div
         style={{
-          marginTop: 10,
+          marginTop: 8,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -740,31 +822,54 @@ export function CasinoTableView({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            Tablemates
+            Seats
             <select
+              id="select-total-seats"
               className="field-input"
               style={{ width: 'auto', padding: '3px 8px', fontSize: 12 }}
-              value={config.tablematesCount}
-              onChange={(e) => onUpdateConfig({ tablematesCount: Number(e.target.value) })}
+              value={config.totalSeats}
+              onChange={(e) => onUpdateConfig({ totalSeats: Number(e.target.value) })}
             >
-              {[0, 1, 2, 3, 4].map((n) => (
+              {[1, 2, 3, 4, 5, 6, 7].map((n) => (
                 <option key={n} value={n}>
-                  {n} {n === 1 ? 'seat' : 'seats'}
+                  {n} {n === 1 ? 'seat (Heads-Up)' : 'seats'}
                 </option>
               ))}
             </select>
           </label>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            Speed
+            Your Seat
             <select
+              id="select-player-seat"
+              className="field-input"
+              style={{ width: 'auto', padding: '3px 8px', fontSize: 12 }}
+              value={config.playerSeatIndex}
+              onChange={(e) => onUpdateConfig({ playerSeatIndex: Number(e.target.value) })}
+            >
+              {Array.from({ length: config.totalSeats }, (_, idx) => (
+                <option key={idx} value={idx}>
+                  Seat {idx + 1}
+                  {config.totalSeats > 1 && idx === 0
+                    ? ' (1st Base)'
+                    : config.totalSeats > 1 && idx === config.totalSeats - 1
+                      ? ' (3rd Base)'
+                      : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            Deal Speed
+            <select
+              id="select-deal-speed"
               className="field-input"
               style={{ width: 'auto', padding: '3px 8px', fontSize: 12 }}
               value={config.dealSpeed}
               onChange={(e) => onUpdateConfig({ dealSpeed: e.target.value as DealSpeed })}
             >
-              <option value="slow">Slow</option>
-              <option value="normal">Normal</option>
-              <option value="fast">Fast</option>
+              <option value="slow">Slow (Practice)</option>
+              <option value="normal">Live Casino</option>
+              <option value="fast">Fast Dealer</option>
               <option value="instant">Instant</option>
             </select>
           </label>

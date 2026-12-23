@@ -1,7 +1,7 @@
 import { DEFAULT_BET_RAMP_2D, DEFAULT_BET_RAMP_6D } from './betting.ts';
 import { DEFAULT_TABLE_CONFIG } from './gameMachine.ts';
 import { createEmptyStatsEntry, createInitialTrainerData } from './stats.ts';
-import type { PersistedTrainerData } from './types.ts';
+import type { PersistedTrainerData, TableConfig } from './types.ts';
 
 export const STORAGE_KEY = 'el-cortez-bj-trainer:v1';
 
@@ -28,11 +28,29 @@ export function normalizeTrainerData(
   parsed: Partial<PersistedTrainerData>
 ): PersistedTrainerData {
   const fresh = createInitialTrainerData();
+  const rawCfg = (parsed.config ?? {}) as Partial<TableConfig> & {
+    tablematesCount?: number;
+  };
+  const migratedTotalSeats =
+    typeof rawCfg.totalSeats === 'number'
+      ? rawCfg.totalSeats
+      : typeof rawCfg.tablematesCount === 'number'
+        ? rawCfg.tablematesCount + 1
+        : DEFAULT_TABLE_CONFIG.totalSeats;
+  const totalSeats = Math.max(1, Math.min(7, Math.round(migratedTotalSeats)));
+  const rawPlayerSeat =
+    typeof rawCfg.playerSeatIndex === 'number'
+      ? rawCfg.playerSeatIndex
+      : Math.floor(totalSeats / 2);
+  const playerSeatIndex = Math.max(0, Math.min(totalSeats - 1, Math.round(rawPlayerSeat)));
+
   return {
     version: 1,
     config: {
       ...DEFAULT_TABLE_CONFIG,
-      ...(parsed.config ?? {}),
+      ...rawCfg,
+      totalSeats,
+      playerSeatIndex,
       betRamp2D: parsed.config?.betRamp2D ?? DEFAULT_BET_RAMP_2D,
       betRamp6D: parsed.config?.betRamp6D ?? DEFAULT_BET_RAMP_6D,
     },

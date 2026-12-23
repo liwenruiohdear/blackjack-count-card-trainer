@@ -10,15 +10,19 @@ import { StatsView } from './components/StatsView.tsx';
 import { StrategyChartDrawer } from './components/StrategyChartDrawer.tsx';
 import {
   applyPlayerAction,
+  clampSeatSettings,
   createTableState,
   dealRound,
   dismissCheckpoint,
   finishRoundToNextBet,
   resolveInsurance,
   setBet,
+  startDealRound,
+  stepDeal,
   stepDealer,
   stepTablemate,
   submitCheckpointAnswer,
+  updateSeatLayout,
 } from './engine/gameMachine.ts';
 import { getRulePreset } from './engine/rules.ts';
 import {
@@ -50,10 +54,18 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts.ts';
 
 type ActiveView = 'table' | 'drills' | 'stats';
 
-const SPEED_DELAY_MS: Record<DealSpeed, number> = {
-  slow: 760,
-  normal: 420,
-  fast: 180,
+// Live-casino card dealing cadence (ms per card dealt) and tablemate/dealer action cadence.
+const DEAL_CARD_DELAY_MS: Record<DealSpeed, number> = {
+  slow: 650,
+  normal: 340,
+  fast: 160,
+  instant: 0,
+};
+
+const ACTION_DELAY_MS: Record<DealSpeed, number> = {
+  slow: 950,
+  normal: 580,
+  fast: 280,
   instant: 20,
 };
 
@@ -86,17 +98,33 @@ export default function App() {
 
   const updateConfig = useCallback(
     (patch: Partial<TableConfig>, resetBankroll = false) => {
-      const nextConfig = { ...config, ...patch };
+      const merged = { ...config, ...patch };
+      const clampedSeats = clampSeatSettings(merged.totalSeats, merged.playerSeatIndex);
+      const nextConfig: TableConfig = {
+        ...merged,
+        totalSeats: clampedSeats.totalSeats,
+        playerSeatIndex: clampedSeats.playerSeatIndex,
+      };
       setData((prev) => ({ ...prev, config: nextConfig, lastSavedAt: Date.now() }));
       const nextPreset = getRulePreset(nextConfig.gameMode, nextConfig.dasOn2D);
-      const t = tableStateRef.current;
-      commitTableState({
-        ...t,
+      let nextTable: TableState = {
+        ...tableStateRef.current,
         rulePreset: nextPreset,
         authenticPitchMode: nextPreset.supportsPitchMode && nextConfig.authenticPitchMode,
-        bankroll: resetBankroll ? nextConfig.bankroll : t.bankroll,
-        pitHeat: patch.pitHeatEnabled === false ? 0 : t.pitHeat,
-      });
+        bankroll: resetBankroll ? nextConfig.bankroll : tableStateRef.current.bankroll,
+        pitHeat: patch.pitHeatEnabled === false ? 0 : tableStateRef.current.pitHeat,
+      };
+      if (
+        nextTable.phase === 'BETTING' &&
+        (patch.totalSeats !== undefined || patch.playerSeatIndex !== undefined)
+      ) {
+        nextTable = updateSeatLayout(
+          nextTable,
+          nextConfig.totalSeats,
+          nextConfig.playerSeatIndex
+        );
+      }
+      commitTableState(nextTable);
     },
     [config, commitTableState]
   );
@@ -128,7 +156,10 @@ export default function App() {
 
   const handleDeal = useCallback(() => {
     const prev = tableStateRef.current;
-    const next = dealRound(prev, config);
+    const next =
+      config.dealSpeed === 'instant'
+        ? dealRound(prev, config)
+        : startDealRound(prev, config);
     if (next === prev) return;
     commitTableState(next);
     setData((d) => {
@@ -185,9 +216,10 @@ export default function App() {
     [config, commitTableState]
   );
 
-  // Automatic paced steps for tablemates and dealer turns (pure side effects outside setState updaters)
+  // Automatic live-casino paced steps for dealing, tablemates, and dealer turns
   useEffect(() => {
     if (
+      tableState.phase !== 'DEALING' &&
       tableState.phase !== 'TABLEMATES_BEFORE' &&
       tableState.phase !== 'TABLEMATES_AFTER' &&
       tableState.phase !== 'DEALER_TURN'
@@ -195,10 +227,23 @@ export default function App() {
       return;
     }
 
-    const delay = SPEED_DELAY_MS[config.dealSpeed];
+    const delay =
+      tableState.phase === 'DEALING'
+        ? DEAL_CARD_DELAY_MS[config.dealSpeed]
+        : ACTION_DELAY_MS[config.dealSpeed];
+
     const timer = window.setTimeout(() => {
       const prev = tableStateRef.current;
-      if (prev.phase === 'TABLEMATES_BEFORE' || prev.phase === 'TABLEMATES_AFTER') {
+      if (prev.phase === 'DEALING') {
+        const next = stepDeal(prev, config);
+        commitTableState(next);
+        if (next.phase === 'SETTLEMENT' && next.lastRoundSummary) {
+          const s = next.lastRoundSummary;
+          setData((d) =>
+            recordRoundSettlement(d, next.rulePreset.id, s.netDelta, s.handEV)
+          );
+        }
+      } else if (prev.phase === 'TABLEMATES_BEFORE' || prev.phase === 'TABLEMATES_AFTER') {
         commitTableState(stepTablemate(prev));
       } else if (prev.phase === 'DEALER_TURN') {
         const next = stepDealer(prev, config);

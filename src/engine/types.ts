@@ -217,12 +217,19 @@ export interface TablemateSeat {
 
 export type TablePhase =
   | 'BETTING'
+  | 'DEALING'
   | 'INSURANCE'
   | 'TABLEMATES_BEFORE'
   | 'PLAYER_TURN'
   | 'TABLEMATES_AFTER'
   | 'DEALER_TURN'
   | 'SETTLEMENT';
+
+export interface DealStep {
+  target: 'tablemate' | 'player' | 'dealer';
+  seatIndex?: number;
+  faceUp: boolean;
+}
 
 export interface StrategyActionLog {
   id: string;
@@ -301,7 +308,8 @@ export interface TableConfig {
   authenticPitchMode: boolean;
   penetration2D: number;
   penetration6D: number;
-  tablematesCount: number;
+  totalSeats: number;
+  playerSeatIndex: number;
   dealSpeed: DealSpeed;
   coachingMode: CoachingMode;
   checkpointInterval: number;
@@ -318,6 +326,9 @@ export interface TableState {
   shoe: ShoeState;
   rulePreset: RulePreset;
   authenticPitchMode: boolean;
+  totalSeats: number;
+  playerSeatIndex: number;
+  dealQueue: DealStep[];
   tablemates: TablemateSeat[];
   playerHands: PlayerHandState[];
   activeHandIndex: number;
