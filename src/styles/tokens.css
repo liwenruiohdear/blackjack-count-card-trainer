@@ -1,0 +1,60 @@
+:root {
+  /* Core Palette — Downtown Vegas / El Cortez */
+  --bg-obsidian: hsl(160, 22%, 7%);
+  --bg-walnut: hsl(24, 30%, 12%);
+  --bg-walnut-light: hsl(25, 24%, 18%);
+  --bg-surface: hsl(160, 18%, 11%);
+  --bg-surface-elevated: hsl(160, 16%, 15%);
+  --bg-felt-center: hsl(153, 52%, 21%);
+  --bg-felt-mid: hsl(154, 50%, 16%);
+  --bg-felt-edge: hsl(156, 52%, 10%);
+
+  --accent-brass: hsl(42, 66%, 54%);
+  --accent-brass-bright: hsl(44, 78%, 66%);
+  --accent-brass-muted: hsl(41, 34%, 34%);
+  --accent-burgundy: hsl(352, 54%, 32%);
+  --accent-burgundy-bright: hsl(352, 62%, 44%);
+
+  --text-primary: hsl(42, 32%, 94%);
+  --text-secondary: hsl(42, 16%, 72%);
+  --text-muted: hsl(155, 10%, 56%);
+  --text-ink: hsl(220, 20%, 14%);
+
+  --border-subtle: hsla(42, 34%, 72%, 0.14);
+  --border-strong: hsla(42, 52%, 58%, 0.34);
+
+  /* Semantic Status */
+  --status-success: hsl(146, 56%, 44%);
+  --status-success-bg: hsla(146, 56%, 44%, 0.14);
+  --status-warning: hsl(38, 86%, 54%);
+  --status-warning-bg: hsla(38, 86%, 54%, 0.14);
+  --status-error: hsl(4, 72%, 56%);
+  --status-error-bg: hsla(4, 72%, 56%, 0.14);
+  --status-info: hsl(204, 68%, 54%);
+  --status-info-bg: hsla(204, 68%, 54%, 0.14);
+
+  /* Card Face & Suits */
+  --card-ivory: #fdfaf2;
+  --card-border: #d8d0be;
+  --suit-black: #181a1f;
+  --suit-red: #b9242e;
+  --suit-blue-4c: #195ca6;
+  --suit-green-4c: #1c7c48;
+
+  /* Typography */
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radii & Elevation */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 6px 14px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-panel: 0 14px 36px rgba(0, 0, 0, 0.48);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.68);
+  --transition-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-med: 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
